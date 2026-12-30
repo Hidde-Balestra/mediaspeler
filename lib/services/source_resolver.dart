@@ -4,8 +4,10 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../models.dart';
+import 'odysee_service.dart';
 import 'podcast_directory.dart';
 import 'rss_service.dart';
+import 'rumble_service.dart';
 import 'youtube_service.dart';
 
 /// Wat er met een ingevoerde link of zoekterm kan.
@@ -46,11 +48,18 @@ class PodcastChoice extends Resolution {
 }
 
 /// Een los audio- of videobestand (of stream) dat de app direct kan afspelen.
+/// Bij Odysee en Rumble staat de herkende video in [episode], met [author].
 class PlayableSource extends Resolution {
   final String url;
   final MediaKind kind;
   final String title;
-  const PlayableSource(this.url, this.kind, this.title);
+  final Episode? episode;
+  final String? author;
+  const PlayableSource(this.url, this.kind, this.title, {this.episode, this.author});
+
+  MediaItem toItem() => episode != null
+      ? MediaItem.fromEpisode(episode!, feedTitle: author)
+      : MediaItem(id: 'url:$url', title: title, uri: url, kind: kind);
 }
 
 /// Niet in deze app af te spelen; eventueel wel elders te openen.
@@ -68,9 +77,17 @@ class SourceResolver {
   final http.Client _client;
   final PodcastDirectory directory;
   final RssService _rss;
+  final OdyseeService odysee;
+  final RumbleService rumble;
 
-  SourceResolver({http.Client? client, PodcastDirectory? directory})
+  SourceResolver(
+      {http.Client? client,
+      PodcastDirectory? directory,
+      OdyseeService? odysee,
+      RumbleService? rumble})
       : _client = client ?? http.Client(),
+        odysee = odysee ?? OdyseeService(client),
+        rumble = rumble ?? RumbleService(client),
         directory = directory ?? PodcastDirectory(client),
         _rss = RssService(client);
 
@@ -109,7 +126,50 @@ class SourceResolver {
       final id = RegExp(r'^/itunes(\d+)').firstMatch(uri.path)?.group(1);
       if (id != null) return _appleLookup(id, via: 'Overcast');
     }
+    if (OdyseeService.isOdyseeUrl(uri.toString())) return _odysee(uri);
+    if (RumbleService.isRumbleUrl(uri.toString())) return _rumble(uri);
     return _probe(uri);
+  }
+
+  // ---------------- Odysee en Rumble ----------------
+
+  Future<Resolution> _odysee(Uri uri) async {
+    try {
+      return switch (await odysee.lookup(uri)) {
+        OdyseeChannel(:final feedUrl) => FeedSource(feedUrl, via: 'Odysee'),
+        OdyseeItem(:final episode, :final channel) => PlayableSource(
+            episode.mediaUrl, episode.kind, episode.title,
+            episode: episode, author: channel?.title ?? 'Odysee'),
+        _ => Unsupported('Alleen Odysee-links naar een kanaal, video of audio worden herkend.',
+            openUrl: uri, openLabel: 'Open in browser'),
+      };
+    } on OdyseeException catch (e) {
+      return Unsupported(e.message, openUrl: uri, openLabel: 'Open in browser');
+    }
+  }
+
+  /// Losse video's spelen direct af. Kanalen hebben geen feed; veel shows zijn
+  /// wel ook als gewone podcast te volgen, dus die zoeken we op.
+  Future<Resolution> _rumble(Uri uri) async {
+    if (RumbleService.isVideoUrl(uri.toString())) {
+      try {
+        final v = await rumble.lookup(uri.toString());
+        final e = v.toEpisode();
+        return PlayableSource(e.mediaUrl, e.kind, e.title, episode: e, author: v.author ?? 'Rumble');
+      } on RumbleException catch (e) {
+        return Unsupported(e.message, openUrl: uri, openLabel: 'Open in Rumble');
+      }
+    }
+    final name = RumbleService.channelName(uri);
+    final match = name == null ? null : await directory.findFor(name, handle: name);
+    if (match != null) {
+      return PodcastChoice([match], via: 'Rumble', openUrl: uri, openLabel: 'Open in Rumble');
+    }
+    return Unsupported(
+        'Rumble-kanalen hebben geen feed en zijn dus niet te volgen. '
+        'Plak de link van een losse video, of zoek op Rumble via "Ontdek".',
+        openUrl: uri,
+        openLabel: 'Open in Rumble');
   }
 
   // ---------------- Zoeken op naam ----------------

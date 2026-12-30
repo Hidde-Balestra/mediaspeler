@@ -4,6 +4,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../models.dart';
 import '../services/app_state.dart';
 import '../widgets/common.dart';
+import '../widgets/download_button.dart';
 
 /// Volledige speler: videobeeld voor video's, grote cover voor audio.
 class PlayerScreen extends StatelessWidget {
@@ -21,6 +22,7 @@ class PlayerScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: Text(item.subtitle ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [DownloadButton(item: item, iconOnly: true)],
       ),
       body: SafeArea(
         child: ListView(

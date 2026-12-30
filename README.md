@@ -8,7 +8,11 @@ Flutter-app voor podcasts en video's via RSS-feeds, en voor video's die op je ei
 - **Nieuw**: alle afleveringen en video's van al je feeds bij elkaar, nieuwste eerst, met filters (podcasts/video's, verberg beluisterd). Afleveringen worden bewaard, dus de lijst is ook offline direct gevuld.
 - **Afspelen**: audio en video via [media_kit](https://pub.dev/packages/media_kit), met mini-speler, 10 s terug / 10 s vooruit (ook op het vergrendelscherm) en afspeelsnelheid (0,75x tot 2x).
 - **Verder waar je was**: de afspeelpositie wordt per aflevering/video bewaard (elke 5 s, en meteen bij pauzeren, scherm uit of app sluiten) en bij opnieuw afspelen hervat. Na een herstart staat onderin "Verder vanaf …". Een verlopen YouTube-stream wordt automatisch opnieuw opgehaald, vanaf dezelfde plek.
-- **Op apparaat**: video's kiezen met de bestandskiezer en ze in een lokale bibliotheek bewaren.
+- **Ontdek**: zoeken in je eigen feeds, de podcastgids, **Odysee** en **Rumble**, met filters op soort (podcasts/video's) en bron.
+- **Odysee**: kanalen volgen (via Odysee's eigen RSS-feed), losse video's en audio afspelen, ook via een geplakte link. Betaalde items en items voor leden worden niet getoond.
+- **Rumble**: een geplakte videolink speelt in de app, met beeld (tot 720p) of om te luisteren (kleinste bestand). Zoeken gaat in een browservenster in de app (Android/iOS): tik op een video en hij verschijnt onderin. Op Windows opent je eigen browser.
+- **Downloads**: afleveringen en video's bewaren om zonder internet af te spelen (knop bij de aflevering en in de speler). Onderbroken downloads zijn te hervatten. Alles staat bij "Op apparaat". Rumble-video's worden in maximaal 480p gedownload.
+- **Op apparaat**: je downloads, en video's die je met de bestandskiezer in een lokale bibliotheek bewaart.
 - **YouTube**: een kanaal (`youtube.com/@naam`, `@naam`, `/channel/UC…`) of playlist toevoegen via hetzelfde invoerveld. Met **Afspelen als podcast** wordt alleen de audio opgehaald (zuinigste stream tot 96 kbit/s, meestal 70–90% minder data dan video). Per kanaal om te zetten via het koptelefoon-icoon; per video kun je ook kiezen voor "Video bekijken" of "Open in YouTube".
   - **Podcastversie eerst**: kies je "Afspelen als podcast", dan zoekt de app in de openbare podcastgids van Apple of het kanaal ook een gewone podcastfeed heeft (op kanaalnaam én @handle). Gevonden? Dan krijg je die als voorstel: echte audio, werkt op de achtergrond, geen blokkades. Voor kanalen die je al volgt: podcast-icoon in het kanaal.
   - **Lukt alleen-audio niet** (YouTube's bot-controle), dan probeert de app het één keer opnieuw na een korte pauze en laat YouTube daarna 15 minuten met rust. In die tijd, of als het echt niet lukt, speelt de video via de **officiële YouTube-speler** in de app (met beeld, alleen zolang het scherm open is; op Windows in de browser).
@@ -80,6 +84,9 @@ lib/
     media_session.dart       koppeling met de systeem-mediasessie
     youtube_service.dart     YouTube-kanalen → RSS, streams ophalen
     podcast_directory.dart   podcastversie zoeken (iTunes Search API)
+    odysee_service.dart      zoeken en links op Odysee
+    rumble_service.dart      Rumble-video's via de embed-pagina
+    download_manager.dart    downloads voor offline afspelen
     source_resolver.dart     links herkennen: Spotify, Apple, websites, mediabestanden
   screens/                   feeds, feed-detail, lokale video's, speler
   widgets/                   mini-speler, cover, opmaakhulpjes
@@ -88,6 +95,10 @@ lib/
 ## Bekende beperkingen
 
 - Op Android wordt een gekozen video bewaard als `content://`-URI. Na een herstart kan de toegang daartoe vervallen; kies de video dan opnieuw.
+- Rumble-kanalen zijn niet te volgen: Rumble heeft geen feeds en schermt zijn zoek- en kanaalpagina's af voor apps. Bij een kanaallink zoekt de app wel of er een gewone podcastversie is.
+- Rumble-video's worden gelezen uit de openbare embed-pagina. Als Rumble die verandert, kan het afspelen stoppen. Dit gebruik valt mogelijk buiten hun voorwaarden; bedoeld voor persoonlijk gebruik.
+- YouTube-video's en livestreams zijn niet te downloaden.
+- Downloads lopen door zolang de app actief is. Sluit het systeem de app op de achtergrond af, dan kun je ze later hervatten bij "Op apparaat".
 - Feeds worden alleen vernieuwd als je een feed opent of op vernieuwen tikt.
 - YouTube: de lijst met video's komt uit YouTube's officiële RSS-feed (de laatste 15 video's per kanaal). Het afspelen gebruikt [youtube_explode_dart](https://pub.dev/packages/youtube_explode_dart) en werkt niet altijd: YouTube kan het ophalen tijdelijk blokkeren ("bot-controle"), vooral bij veel verzoeken of bij recente video's. De app valt dan terug op de officiële YouTube-speler. Dit gebruik valt buiten de gebruiksvoorwaarden van YouTube; bedoeld voor persoonlijk gebruik.
 - YouTube-video's met beeld spelen in maximaal 360p (de enige streams met beeld én geluid samen).

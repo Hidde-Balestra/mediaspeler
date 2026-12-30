@@ -133,7 +133,7 @@ class RssService {
   (String, String?)? _findMedia(XmlElement item) {
     final enc = _child(item, 'enclosure');
     final encUrl = _attr(enc, 'url');
-    if (encUrl != null) return (encUrl, _attr(enc, 'type'));
+    if (encUrl != null && !_isDocument(_attr(enc, 'type'))) return (encUrl, _attr(enc, 'type'));
 
     final candidates = [
       ...item.findElements('content', namespace: _mediaNs),
@@ -152,6 +152,14 @@ class RssService {
       if (medium == 'audio' || medium == 'video') return (u, '$medium/*');
     }
     return null;
+  }
+
+  /// Tekst, afbeeldingen en documenten (Odysee zet ook blogposts in de feed).
+  static bool _isDocument(String? type) {
+    final t = (type ?? '').toLowerCase();
+    return t.startsWith('text/') ||
+        t.startsWith('image/') ||
+        const ['application/pdf', 'application/zip', 'application/epub+zip'].contains(t);
   }
 
   String? _mediaThumb(XmlElement item) {

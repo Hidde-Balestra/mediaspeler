@@ -7,6 +7,7 @@ import '../screens/youtube_embed_screen.dart';
 import '../services/app_state.dart';
 import '../services/youtube_service.dart';
 import 'common.dart';
+import 'download_button.dart';
 
 /// Eén aflevering in een lijst, met afspeelknop en details.
 /// Met [showFeed] staat de naam van de podcast/het kanaal erbij (voor de lijst "Nieuw").
@@ -14,8 +15,15 @@ class EpisodeTile extends StatelessWidget {
   final Episode episode;
   final Feed feed;
   final bool showFeed;
+
+  /// Voor zoekresultaten van een kanaal dat je nog niet volgt: knop "Kanaal volgen".
+  final VoidCallback? onFollow;
   const EpisodeTile(
-      {super.key, required this.episode, required this.feed, this.showFeed = false});
+      {super.key,
+      required this.episode,
+      required this.feed,
+      this.showFeed = false,
+      this.onFollow});
 
   @override
   Widget build(BuildContext context) {
@@ -30,6 +38,7 @@ class EpisodeTile extends StatelessWidget {
       if (episode.duration != null) formatDuration(episode.duration!),
       if (saved != null && !done) 'verder vanaf ${formatDuration(saved)}',
       if (done) 'beluisterd',
+      ?downloadLabel(state.downloads[episode.id]),
     ].join(' · ');
     final kind = _item().kind;
 
@@ -46,7 +55,7 @@ class EpisodeTile extends StatelessWidget {
             child: Icon(
                 kind == MediaKind.video
                     ? Icons.videocam
-                    : (episode.youtubeId != null ? Icons.headphones : null),
+                    : (episode.hasAudioVersion ? Icons.headphones : null),
                 size: 16,
                 color: Colors.white,
                 shadows: const [Shadow(color: Colors.black54, blurRadius: 4)]),
@@ -76,7 +85,7 @@ class EpisodeTile extends StatelessWidget {
   MediaItem _item({bool? audioOnly}) => MediaItem.fromEpisode(
         episode,
         feedTitle: feed.title,
-        audioOnly: episode.youtubeId != null && (audioOnly ?? feed.audioOnly),
+        audioOnly: episode.hasAudioVersion && (audioOnly ?? feed.audioOnly),
       );
 
   Future<void> _play(BuildContext context, {bool? audioOnly}) =>
@@ -101,7 +110,7 @@ class EpisodeTile extends StatelessWidget {
               spacing: 8,
               runSpacing: 8,
               children: [
-                if (episode.youtubeId == null)
+                if (!episode.hasAudioVersion)
                   FilledButton.icon(
                     onPressed: () {
                       Navigator.pop(c);
@@ -124,9 +133,23 @@ class EpisodeTile extends StatelessWidget {
                     onPressed: () => launchUrl(Uri.parse(episode.mediaUrl),
                         mode: LaunchMode.externalApplication),
                     icon: const Icon(Icons.open_in_new),
-                    label: const Text('Open in YouTube'),
+                    label: Text(episode.youtubeId != null ? 'Open in YouTube' : 'Open in Rumble'),
                   ),
                 ],
+                DownloadButton(item: _item()),
+                if (episode.youtubeId == null &&
+                    episode.hasAudioVersion &&
+                    state.downloads[episode.id] == null)
+                  DownloadButton(item: _item(audioOnly: true), label: 'Download om te luisteren'),
+                if (onFollow != null)
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(c);
+                      onFollow!();
+                    },
+                    icon: const Icon(Icons.add),
+                    label: const Text('Kanaal volgen'),
+                  ),
                 OutlinedButton.icon(
                   onPressed: () {
                     state.toggleFinished(episode.id);

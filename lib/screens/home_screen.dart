@@ -4,6 +4,7 @@ import '../widgets/mini_player.dart';
 import '../services/app_state.dart';
 import 'feeds_screen.dart';
 import 'latest_screen.dart';
+import 'discover_screen.dart';
 import 'local_videos_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -25,7 +26,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Expanded(
             child: IndexedStack(
               index: _tab,
-              children: const [LatestScreen(), FeedsScreen(), LocalVideosScreen()],
+              children: const [LatestScreen(), FeedsScreen(), DiscoverScreen(), LocalVideosScreen()],
             ),
           ),
           const MiniPlayer(),
@@ -43,6 +44,8 @@ class _HomeScreenState extends State<HomeScreen> {
               icon: Icon(Icons.rss_feed_outlined),
               selectedIcon: Icon(Icons.rss_feed),
               label: 'Feeds'),
+          NavigationDestination(
+              icon: Icon(Icons.search), selectedIcon: Icon(Icons.search), label: 'Ontdek'),
           NavigationDestination(
               icon: Icon(Icons.video_library_outlined),
               selectedIcon: Icon(Icons.video_library),

@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models.dart';
 import '../services/app_state.dart';
+import '../services/download_manager.dart';
 import '../services/podcast_directory.dart';
 import '../services/source_resolver.dart';
 import '../services/youtube_service.dart';
@@ -176,8 +177,8 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
                 textInputAction: TextInputAction.go,
                 decoration: InputDecoration(
                   labelText: 'Link of naam',
-                  hintText: 'Podcastnaam, RSS, YouTube, Spotify…',
-                  helperText: 'Werkt met RSS-feeds, YouTube, Spotify, Apple Podcasts, '
+                  hintText: 'Podcastnaam, RSS, YouTube, Odysee…',
+                  helperText: 'Werkt met RSS-feeds, YouTube, Odysee, Rumble, Spotify, Apple Podcasts, '
                       'websites en losse audio-/videolinks. Of typ een naam om te zoeken.',
                   helperMaxLines: 3,
                   errorText: _error,
@@ -204,7 +205,10 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
                   choice.via == 'Spotify'
                       ? 'Spotify-podcasts kunnen alleen in de Spotify-app spelen, maar deze '
                           'podcast is ook als gewone feed te volgen. Kies de juiste:'
-                      : 'Kies een podcast:',
+                      : choice.via == 'Rumble'
+                          ? 'Rumble-kanalen hebben geen feed, maar deze show lijkt ook als '
+                              'gewone podcast te volgen:'
+                          : 'Kies een podcast:',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 4),
@@ -229,9 +233,9 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
                     leading: Icon(
                         playable.kind == MediaKind.video ? Icons.movie : Icons.audiotrack),
                     title: Text(playable.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(playable.kind == MediaKind.video
+                    subtitle: Text(playable.author ?? (playable.kind == MediaKind.video
                         ? 'Videobestand: kan direct in deze app afspelen'
-                        : 'Audiobestand: kan direct in deze app afspelen'),
+                        : 'Audiobestand: kan direct in deze app afspelen')),
                   ),
                 ),
               ],
@@ -258,7 +262,9 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
 
   IconData _sourceIcon() {
     final s = _controller.text.toLowerCase();
-    if (_isYouTube) return Icons.smart_display;
+    if (_isYouTube || s.contains('odysee.com') || s.contains('rumble.com')) {
+      return Icons.smart_display;
+    }
     if (s.contains('spotify')) return Icons.graphic_eq;
     if (s.contains('apple.com') || s.contains('overcast')) return Icons.podcasts;
     if (s.isNotEmpty && !_isUrl) return Icons.search;
@@ -297,12 +303,20 @@ class _AddSourceDialogState extends State<AddSourceDialog> {
       ];
     }
     if (_playable != null) {
-      final p = _playable!;
+      final item = _playable!.toItem();
       return [
         cancel,
+        if (DownloadManager.canDownload(item))
+          TextButton.icon(
+            onPressed: () => _run((state) async {
+              await state.downloads.start(item);
+              _done(const AddOutcome(message: 'Download gestart. Te vinden bij "Op apparaat".'));
+            }),
+            icon: const Icon(Icons.download),
+            label: const Text('Downloaden'),
+          ),
         FilledButton.icon(
-          onPressed: () => _done(AddOutcome(
-              play: MediaItem(id: 'url:${p.url}', title: p.title, uri: p.url, kind: p.kind))),
+          onPressed: () => _done(AddOutcome(play: item)),
           icon: const Icon(Icons.play_arrow),
           label: const Text('Nu afspelen'),
         ),

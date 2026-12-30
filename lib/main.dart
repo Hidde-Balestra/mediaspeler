@@ -18,6 +18,8 @@ Future<void> main() async {
   final state = AppState(storage);
   await _initMediaSession(state);
   runApp(MediaspelerApp(state: state));
+  // Restjes van verwijderde downloads opruimen.
+  unawaited(state.downloads.cleanUp().catchError((_) {}));
   // Eens per week: alle feeds vernieuwen en verlopen cache opruimen (op de achtergrond).
   unawaited(state.weeklyMaintenance().catchError((_) => false));
 }

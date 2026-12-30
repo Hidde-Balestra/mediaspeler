@@ -37,6 +37,7 @@ class FeedsScreen extends StatelessWidget {
                       [
                         if (feed.isYouTube)
                           feed.audioOnly ? 'YouTube · alleen audio' : 'YouTube',
+                        if (feed.isOdysee) 'Odysee',
                         feed.description ?? (feed.isYouTube ? '' : feed.url),
                       ].where((s) => s.isNotEmpty).join('\n'),
                       maxLines: 2,

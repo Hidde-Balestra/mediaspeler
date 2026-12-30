@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Zelfde als backup_rules.xml, voor Android 12 en nieuwer. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="downloads/"/>
+    </cloud-backup>
+</data-extraction-rules>

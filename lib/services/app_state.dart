@@ -6,6 +6,9 @@ import 'package:flutter/widgets.dart';
 import 'package:media_kit_video/media_kit_video.dart' show VideoController;
 
 import '../models.dart';
+import 'download_manager.dart';
+import 'odysee_service.dart';
+import 'rumble_service.dart';
 import 'rss_service.dart';
 import 'storage.dart';
 import 'media_engine.dart';
@@ -20,8 +23,12 @@ class AppState extends ChangeNotifier {
   final YouTubeService youtube;
   final PodcastDirectory podcasts;
   late final SourceResolver sources =
-      _sources ?? SourceResolver(client: rss.client, directory: podcasts);
+      _sources ??
+      SourceResolver(client: rss.client, directory: podcasts, odysee: odysee, rumble: rumble);
   final SourceResolver? _sources;
+  late final OdyseeService odysee = OdyseeService(rss.client);
+  late final RumbleService rumble = RumbleService(rss.client);
+  late final DownloadManager downloads;
   final MediaEngine Function() _engineFactory;
 
   AppState(this.storage,
@@ -29,12 +36,15 @@ class AppState extends ChangeNotifier {
       YouTubeService? youtube,
       PodcastDirectory? podcasts,
       SourceResolver? sources,
+      DownloadManager? downloads,
       MediaEngine Function()? engine})
       : rss = rss ?? RssService(),
         youtube = youtube ?? YouTubeService(),
         podcasts = podcasts ?? PodcastDirectory(),
         _sources = sources,
         _engineFactory = engine ?? MediaKitEngine.new {
+    this.downloads = downloads ?? DownloadManager(storage, rumble: rumble, client: this.rss.client);
+    this.downloads.addListener(notifyListeners);
     feeds = storage.loadFeeds();
     for (final f in feeds) {
       final cached = storage.loadEpisodes(f.url);
@@ -227,7 +237,7 @@ class AppState extends ChangeNotifier {
 
   /// Audio of video zoals hij afgespeeld wordt (YouTube "als podcast" telt als audio).
   static MediaKind effectiveKind(Episode e, Feed f) =>
-      e.youtubeId != null && f.audioOnly ? MediaKind.audio : e.kind;
+      e.hasAudioVersion && f.audioOnly ? MediaKind.audio : e.kind;
 
   bool refreshingAll = false;
 
@@ -279,6 +289,24 @@ class AppState extends ChangeNotifier {
       if (f.url == url) return f;
     }
     return null;
+  }
+
+  /// Zoekt in de titels en beschrijvingen van je eigen feeds (alle woorden moeten
+  /// voorkomen); treffers in de titel eerst, daarna nieuwste eerst.
+  List<(Episode, Feed)> searchEpisodes(String term, {MediaKind? kind}) {
+    final words = term.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    if (words.isEmpty) return const [];
+    final inTitle = <(Episode, Feed)>[], other = <(Episode, Feed)>[];
+    for (final hit in allEpisodes(kind: kind)) {
+      final title = '${hit.$1.title} ${hit.$2.title}'.toLowerCase();
+      if (words.every(title.contains)) {
+        inTitle.add(hit);
+      } else {
+        final all = '$title ${hit.$1.description?.toLowerCase() ?? ''}';
+        if (words.every(all.contains)) other.add(hit);
+      }
+    }
+    return [...inTitle, ...other];
   }
 
   Future<void> removeFeed(Feed feed) async {
@@ -434,10 +462,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final String uri;
     try {
-      uri = item.youtubeId != null
-          ? (await youtube.streamUrl(item.youtubeId!, audioOnly: item.kind == MediaKind.audio))
-              .toString()
-          : item.uri;
+      uri = await _playableUri(item);
     } catch (_) {
       // Stream ophalen mislukt: het vorige item speelt nog gewoon door.
       if (identical(current, item)) {
@@ -449,6 +474,24 @@ class AppState extends ChangeNotifier {
     await storage.setLastPlayed(item);
     await _open(uri, storage.position(item.id));
   }
+
+  /// Wat de speler moet openen: het gedownloade bestand als dat er is, anders de stream.
+  Future<String> _playableUri(MediaItem item) async {
+    final local = await downloads.localPath(item);
+    if (local != null) return local;
+    final audioOnly = item.kind == MediaKind.audio;
+    if (item.youtubeId != null) {
+      return (await youtube.streamUrl(item.youtubeId!, audioOnly: audioOnly)).toString();
+    }
+    if (rumbleEmbedId(item.uri) != null) {
+      return (await rumble.streamUrl(item.uri, audioOnly: audioOnly)).toString();
+    }
+    return item.uri;
+  }
+
+  /// Bronnen met tijdelijke stream-links, die na een tijd opnieuw opgehaald moeten worden.
+  static bool _expires(MediaItem item) =>
+      item.youtubeId != null || rumbleEmbedId(item.uri) != null || isOdyseeMedia(item.uri);
 
   /// Opent [uri] en zorgt dat hij echt op [start] begint, ook bij streams waar
   /// de startoptie genegeerd wordt.
@@ -471,12 +514,12 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Na een afspeelfout bij een YouTube-item (bijv. een verlopen stream):
+  /// Na een afspeelfout bij YouTube, Rumble of Odysee (bijv. een verlopen stream):
   /// nieuwe stream ophalen en verder vanaf de laatst bekende positie.
   Future<void> _recover() async {
     final item = current;
     final p = _player;
-    if (item == null || p == null || item.youtubeId == null || _recovering) return;
+    if (item == null || p == null || !_expires(item) || _recovering) return;
     // Niet eindeloos opnieuw proberen (dat lokt juist YouTube's bot-controle uit).
     if ((_recoveries[item.id] ?? 0) >= maxRecoveries) return;
     _recovering = true;
@@ -491,9 +534,9 @@ class AppState extends ChangeNotifier {
       _recoveries[item.id] = (_recoveries[item.id] ?? 0) + 1;
 
       final pos = p.state.position > Duration.zero ? p.state.position : storage.position(item.id);
-      youtube.invalidate(item.youtubeId!);
-      final url = await youtube.streamUrl(item.youtubeId!, audioOnly: item.kind == MediaKind.audio);
-      if (identical(current, item)) await _open(url.toString(), pos);
+      if (item.youtubeId != null) youtube.invalidate(item.youtubeId!);
+      final url = await _playableUri(item);
+      if (identical(current, item)) await _open(url, pos);
     } catch (_) {
       // Lukt het niet, dan blijft de foutstatus staan; de gebruiker kan opnieuw tikken.
     } finally {
@@ -541,6 +584,8 @@ class AppState extends ChangeNotifier {
       s.cancel();
     }
     _player?.dispose();
+    downloads.removeListener(notifyListeners);
+    downloads.dispose();
     youtube.close();
     super.dispose();
   }

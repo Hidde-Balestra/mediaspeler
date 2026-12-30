@@ -3,11 +3,22 @@ import 'package:flutter/material.dart';
 
 import '../models.dart';
 import '../services/app_state.dart';
+import '../services/download_manager.dart';
 import '../widgets/common.dart';
+import '../widgets/download_button.dart';
+import '../widgets/episode_tile.dart';
 import 'player_screen.dart';
 
-class LocalVideosScreen extends StatelessWidget {
+/// Alles wat zonder internet afspeelt: downloads en zelf gekozen video's.
+class LocalVideosScreen extends StatefulWidget {
   const LocalVideosScreen({super.key});
+
+  @override
+  State<LocalVideosScreen> createState() => _LocalVideosScreenState();
+}
+
+class _LocalVideosScreenState extends State<LocalVideosScreen> {
+  MediaKind? _kind;
 
   Future<void> _pick(BuildContext context) async {
     final state = AppScope.read(context);
@@ -30,7 +41,11 @@ class LocalVideosScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final videos = state.localVideos;
+    final allDownloads = state.downloads.all;
+    // Zelf gekozen bestanden zijn altijd video's.
+    final videos = _kind == MediaKind.audio ? const <LocalVideo>[] : state.localVideos;
+    final downloads =
+        allDownloads.where((d) => _kind == null || d.item.kind == _kind).toList();
     return Scaffold(
       appBar: AppBar(
         title: const Text('Op dit apparaat'),
@@ -42,7 +57,7 @@ class LocalVideosScreen extends StatelessWidget {
         icon: const Icon(Icons.video_file),
         label: const Text("Video's kiezen"),
       ),
-      body: videos.isEmpty
+      body: state.localVideos.isEmpty && allDownloads.isEmpty
           ? Center(
               child: Padding(
                 padding: const EdgeInsets.all(32),
@@ -55,7 +70,8 @@ class LocalVideosScreen extends StatelessWidget {
                     Text("Nog geen video's", style: Theme.of(context).textTheme.titleLarge),
                     const SizedBox(height: 8),
                     const Text(
-                      "Kies video's van je apparaat om ze hier af te spelen.",
+                      "Kies video's van je apparaat, of download een aflevering of video "
+                      'om hem zonder internet af te spelen.',
                       textAlign: TextAlign.center,
                     ),
                   ],
@@ -64,9 +80,11 @@ class LocalVideosScreen extends StatelessWidget {
             )
           : ListView.builder(
               padding: const EdgeInsets.only(bottom: 88),
-              itemCount: videos.length,
+              itemCount: 1 + downloads.length + videos.length,
               itemBuilder: (context, i) {
-                final v = videos[i];
+                if (i == 0) return _header(context, allDownloads);
+                if (i <= downloads.length) return _DownloadTile(download: downloads[i - 1]);
+                final v = videos[i - 1 - downloads.length];
                 final item = MediaItem.fromLocal(v);
                 final saved = state.savedPosition(item.id);
                 return Dismissible(
@@ -96,6 +114,78 @@ class LocalVideosScreen extends StatelessWidget {
                 );
               },
             ),
+    );
+  }
+
+  Widget _header(BuildContext context, List<Download> downloads) {
+    if (downloads.isEmpty) return const SizedBox.shrink();
+    final bytes = downloads.fold(0, (sum, d) => sum + d.received);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final (kind, label) in const [
+                (null, 'Alles'),
+                (MediaKind.audio, 'Podcasts'),
+                (MediaKind.video, "Video's"),
+              ])
+                ChoiceChip(
+                  label: Text(label),
+                  selected: _kind == kind,
+                  onSelected: (_) => setState(() => _kind = kind),
+                ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+            child: Text('Downloads: ${formatBytes(bytes)}',
+                style: Theme.of(context).textTheme.bodySmall),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DownloadTile extends StatelessWidget {
+  final Download download;
+  const _DownloadTile({required this.download});
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final d = download;
+    final saved = state.savedPosition(d.item.id);
+    final status = switch (d.status) {
+      DownloadStatus.done => [
+          formatBytes(d.received),
+          if (saved != null) 'verder vanaf ${formatDuration(saved)}',
+        ].join(' · '),
+      DownloadStatus.failed => d.error ?? 'Mislukt.',
+      _ => downloadLabel(d)!,
+    };
+    return ListTile(
+      leading: Cover(
+          url: d.item.imageUrl,
+          fallbackIcon: d.item.kind == MediaKind.video ? Icons.movie : Icons.podcasts),
+      title: Text(d.item.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Text([?d.item.subtitle, status].join('\n'),
+          maxLines: 3, overflow: TextOverflow.ellipsis),
+      trailing: d.status == DownloadStatus.failed
+          ? IconButton(
+              tooltip: 'Verwijderen',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () => confirmRemoveDownload(context, d))
+          : DownloadButton(item: d.item, iconOnly: true),
+      onTap: () => switch (d.status) {
+        DownloadStatus.done => playMediaItem(context, d.item),
+        DownloadStatus.failed => state.downloads.start(d.item),
+        _ => null,
+      },
     );
   }
 }

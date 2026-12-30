@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models.dart';
+import 'download_manager.dart' show Download;
 
 /// Eenvoudige opslag via shared_preferences: abonnementen, lokale video's
 /// en afspeelposities (zodat je verder kunt waar je gebleven was).
@@ -15,6 +16,7 @@ class Storage {
   static const _episodesPrefix = 'eps:';
   static const _lastKey = 'last_played';
   static const _cachePrefix = 'cache:';
+  static const _downloadsKey = 'downloads';
   static const _maintenanceKey = 'last_maintenance';
 
   final SharedPreferences _prefs;
@@ -29,6 +31,10 @@ class Storage {
   List<LocalVideo> loadLocalVideos() => _loadList(_localKey, LocalVideo.fromJson);
   Future<void> saveLocalVideos(List<LocalVideo> videos) =>
       _prefs.setString(_localKey, jsonEncode(videos.map((v) => v.toJson()).toList()));
+
+  List<Download> loadDownloads() => _loadList(_downloadsKey, Download.fromJson);
+  Future<void> saveDownloads(List<Download> downloads) => _prefs.setString(
+      _downloadsKey, jsonEncode(downloads.map((d) => d.toJson()).toList()));
 
   /// Laatst opgehaalde afleveringen per feed, zodat lijsten direct (en offline) gevuld zijn.
   List<Episode> loadEpisodes(String feedUrl) =>

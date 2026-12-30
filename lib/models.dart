@@ -28,6 +28,21 @@ String? youtubeVideoId(String url) {
   return id != null && _ytId.hasMatch(id) ? id : null;
 }
 
+/// Id uit een embed-link van Rumble (`rumble.com/embed/v123/`), anders null.
+String? rumbleEmbedId(String url) {
+  final uri = Uri.tryParse(url.trim());
+  final host = uri?.host.toLowerCase();
+  if (uri == null || (host != 'rumble.com' && host != 'www.rumble.com')) return null;
+  final seg = uri.pathSegments;
+  return seg.length >= 2 && seg[0] == 'embed' && RegExp(r'^[\w.]+$').hasMatch(seg[1])
+      ? seg[1]
+      : null;
+}
+
+/// Of [url] een media-link van Odysee is (die verwijst door naar een tijdelijke link).
+bool isOdyseeMedia(String url) =>
+    url.startsWith('https://odysee.com/\$/rss/media/');
+
 class Feed {
   final String url;
   final String title;
@@ -48,6 +63,7 @@ class Feed {
   });
 
   bool get isYouTube => isYouTubeUrl(url);
+  bool get isOdysee => url.startsWith('https://odysee.com/');
 
   Feed copyWith({
     String? title,
@@ -135,6 +151,9 @@ class Episode {
 
   /// Video-id als dit een YouTube-video is (de stream wordt pas bij afspelen opgehaald).
   String? get youtubeId => youtubeVideoId(mediaUrl);
+
+  /// Of er een aparte, zuinige versie is om alleen te luisteren.
+  bool get hasAudioVersion => youtubeId != null || rumbleEmbedId(mediaUrl) != null;
 
   MediaKind get kind {
     if (youtubeId != null) return MediaKind.video;
